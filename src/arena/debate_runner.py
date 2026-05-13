@@ -79,6 +79,15 @@ def _save_raw_debate_turn(
     path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
 
 
+def _save_raw_summary(
+    raw_dir: Path, model: str, metadata: CallMetadata
+) -> None:
+    safe = model.replace(":", "_").replace("/", "_")
+    path = raw_dir / f"debate_summary_{safe}.json"
+    data = metadata.model_dump()
+    path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+
+
 def _save_transcript(out_dir: Path, transcript: DebateTranscript) -> None:
     path = out_dir / "debate_transcript.json"
     path.write_text(
@@ -249,7 +258,7 @@ def run_debate(config: DebateConfig, out_dir: Path) -> DebateResult:
 
     _save_transcript(out_dir, transcript)
 
-    summary = _generate_summary(client, config, transcript, opts)
+    summary = _generate_summary(client, config, transcript, opts, raw_dir)
     if summary is not None:
         transcript.summary = summary
         _save_summary(out_dir, summary)
@@ -276,6 +285,7 @@ def _generate_summary(
     config: DebateConfig,
     transcript: DebateTranscript,
     opts: dict[str, Any],
+    raw_dir: Path,
 ) -> DebateSummary | None:
     summary_model = config.summary_model or transcript.speaker_order[0]
     schema_text = json.dumps(SUMMARY_SCHEMA, indent=2)
@@ -290,7 +300,12 @@ def _generate_summary(
         f"[bold]Generating summary using {summary_model}...[/bold]"
     )
 
+    winning_resp: GenerateResponse | None = None
+    used_format = True
+    elapsed = 0.0
+
     try:
+        start = time.monotonic()
         resp = client.generate(
             model=summary_model,
             system=DEBATE_SUMMARY_SYSTEM_PROMPT,
@@ -303,30 +318,77 @@ def _generate_summary(
             },
             keep_alive=0,
         )
+        elapsed = time.monotonic() - start
+        winning_resp = resp
+
+        metadata = CallMetadata(
+            model=summary_model,
+            phase="debate_summary",
+            success=False,
+            duration_s=round(elapsed, 2),
+            load_duration_s=(
+                round(resp.load_duration / 1e9, 2)
+                if resp.load_duration
+                else None
+            ),
+            prompt_eval_count=resp.prompt_eval_count,
+            eval_count=resp.eval_count,
+            error=resp.error,
+            raw_request={
+                "model": summary_model,
+                "system": DEBATE_SUMMARY_SYSTEM_PROMPT,
+                "prompt": prompt,
+                "format_schema": True,
+                "options": {
+                    "num_ctx": config.num_ctx,
+                    "temperature": 0.0,
+                    "top_p": 0.9,
+                },
+                "keep_alive": 0,
+                "stream": False,
+            },
+            raw_response=resp.model_dump(),
+        )
 
         if resp.error:
+            _save_raw_summary(raw_dir, summary_model, metadata)
             console.print(
                 f"  [red]Summary failed: {resp.error}[/red]"
             )
             return None
 
     except (ConnectionError, TimeoutError, RuntimeError) as e:
+        metadata = CallMetadata(
+            model=summary_model,
+            phase="debate_summary",
+            success=False,
+            duration_s=round(elapsed, 2),
+            error=str(e),
+            raw_request={
+                "model": summary_model,
+                "system": DEBATE_SUMMARY_SYSTEM_PROMPT,
+                "prompt": prompt,
+                "format_schema": True,
+                "options": {
+                    "num_ctx": config.num_ctx,
+                    "temperature": 0.0,
+                    "top_p": 0.9,
+                },
+                "keep_alive": 0,
+                "stream": False,
+            },
+        )
+        _save_raw_summary(raw_dir, summary_model, metadata)
         console.print(f"  [red]Summary failed: {e}[/red]")
         return None
 
     from arena.json_utils import parse_json
 
-    parsed = parse_json(resp.response)
-    if parsed is None:
-        console.print(
-            "  [red]Summary failed: could not parse JSON response[/red]"
-        )
-        return None
-
     if not resp.response.strip():
         console.print(
             "  [yellow]Summary: empty response; retrying without schema[/yellow]"
         )
+        start = time.monotonic()
         resp2 = client.generate(
             model=summary_model,
             system=DEBATE_SUMMARY_SYSTEM_PROMPT,
@@ -339,10 +401,68 @@ def _generate_summary(
             },
             keep_alive=0,
         )
+        elapsed = time.monotonic() - start
         if not resp2.error and resp2.response.strip():
-            parsed = parse_json(resp2.response)
+            winning_resp = resp2
+            used_format = False
+            metadata.duration_s = round(elapsed, 2)
+            metadata.load_duration_s = (
+                round(resp2.load_duration / 1e9, 2)
+                if resp2.load_duration
+                else None
+            )
+            metadata.prompt_eval_count = resp2.prompt_eval_count
+            metadata.eval_count = resp2.eval_count
+            metadata.error = resp2.error
+            metadata.raw_request = {
+                "model": summary_model,
+                "system": DEBATE_SUMMARY_SYSTEM_PROMPT,
+                "prompt": prompt,
+                "format_schema": False,
+                "options": {
+                    "num_ctx": config.num_ctx,
+                    "temperature": 0.0,
+                    "top_p": 0.9,
+                },
+                "keep_alive": 0,
+                "stream": False,
+            }
+            metadata.raw_response = resp2.model_dump()
+        else:
+            metadata.duration_s = round(elapsed, 2)
+            metadata.load_duration_s = (
+                round(resp2.load_duration / 1e9, 2)
+                if resp2.load_duration
+                else None
+            )
+            metadata.prompt_eval_count = resp2.prompt_eval_count
+            metadata.eval_count = resp2.eval_count
+            metadata.error = resp2.error
+            metadata.raw_request = {
+                "model": summary_model,
+                "system": DEBATE_SUMMARY_SYSTEM_PROMPT,
+                "prompt": prompt,
+                "format_schema": False,
+                "options": {
+                    "num_ctx": config.num_ctx,
+                    "temperature": 0.0,
+                    "top_p": 0.9,
+                },
+                "keep_alive": 0,
+                "stream": False,
+            }
+            metadata.raw_response = resp2.model_dump()
+
+    parsed = parse_json(winning_resp.response if winning_resp else "")
+    if parsed is None:
+        _save_raw_summary(raw_dir, summary_model, metadata)
+        console.print(
+            "  [red]Summary failed: could not parse JSON response[/red]"
+        )
+        return None
 
     if parsed is None:
+        _save_raw_summary(raw_dir, summary_model, metadata)
         console.print(
             "  [red]Summary failed: could not parse JSON after retry[/red]"
         )
@@ -351,9 +471,42 @@ def _generate_summary(
     try:
         summary = DebateSummary(**parsed)
         summary.summary_model = summary_model
+        metadata.success = True
+        metadata.error = None
+        metadata.raw_request = {
+            "model": summary_model,
+            "system": DEBATE_SUMMARY_SYSTEM_PROMPT,
+            "prompt": prompt,
+            "format_schema": used_format,
+            "options": {
+                "num_ctx": config.num_ctx,
+                "temperature": 0.0,
+                "top_p": 0.9,
+            },
+            "keep_alive": 0,
+            "stream": False,
+        }
+        metadata.raw_response = winning_resp.model_dump() if winning_resp else None
+        _save_raw_summary(raw_dir, summary_model, metadata)
         console.print(f"  [green]✓ Summary generated[/green]")
         return summary
     except ValidationError as e:
+        metadata.error = str(e)
+        metadata.raw_request = {
+            "model": summary_model,
+            "system": DEBATE_SUMMARY_SYSTEM_PROMPT,
+            "prompt": prompt,
+            "format_schema": used_format,
+            "options": {
+                "num_ctx": config.num_ctx,
+                "temperature": 0.0,
+                "top_p": 0.9,
+            },
+            "keep_alive": 0,
+            "stream": False,
+        }
+        metadata.raw_response = winning_resp.model_dump() if winning_resp else None
+        _save_raw_summary(raw_dir, summary_model, metadata)
         console.print(f"  [red]Summary validation failed: {e}[/red]")
         return None
 

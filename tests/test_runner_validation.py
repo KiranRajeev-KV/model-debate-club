@@ -178,6 +178,84 @@ def test_parse_judgment_unknown_target():
     assert result is None
 
 
+def test_parse_judgment_all_required_targets_present():
+    data = {
+        "judge_model": "judge_a",
+        "topic": "t1",
+        "judgments": [
+            {"target_model": "target_b", "score": 1, "reason": "r",
+             "strongest_point": "sp", "weakest_point": "wp"},
+            {"target_model": "target_c", "score": 0, "reason": "r2",
+             "strongest_point": "sp2", "weakest_point": "wp2"},
+        ],
+    }
+    result = _parse_judgment_response(
+        json.dumps(data),
+        "judge_a",
+        "t1",
+        valid_models={"judge_a", "target_b", "target_c"},
+    )
+    assert result is not None
+
+
+def test_parse_judgment_missing_target_rejected():
+    data = {
+        "judge_model": "judge_a",
+        "topic": "t1",
+        "judgments": [
+            {"target_model": "target_b", "score": 1, "reason": "r",
+             "strongest_point": "sp", "weakest_point": "wp"},
+        ],
+    }
+    result = _parse_judgment_response(
+        json.dumps(data),
+        "judge_a",
+        "t1",
+        valid_models={"judge_a", "target_b", "target_c"},
+    )
+    assert result is None
+
+
+def test_parse_judgment_extra_target_rejected():
+    data = {
+        "judge_model": "judge_a",
+        "topic": "t1",
+        "judgments": [
+            {"target_model": "target_b", "score": 1, "reason": "r",
+             "strongest_point": "sp", "weakest_point": "wp"},
+            {"target_model": "target_c", "score": 0, "reason": "r2",
+             "strongest_point": "sp2", "weakest_point": "wp2"},
+            {"target_model": "target_d", "score": -1, "reason": "r3",
+             "strongest_point": "sp3", "weakest_point": "wp3"},
+        ],
+    }
+    result = _parse_judgment_response(
+        json.dumps(data),
+        "judge_a",
+        "t1",
+        valid_models={"judge_a", "target_b", "target_c"},
+    )
+    assert result is None
+
+
+def test_parse_judgment_excludes_judge_from_required_targets():
+    data = {
+        "judge_model": "judge_a",
+        "topic": "t1",
+        "judgments": [
+            {"target_model": "target_b", "score": 1, "reason": "r",
+             "strongest_point": "sp", "weakest_point": "wp"},
+        ],
+    }
+    result = _parse_judgment_response(
+        json.dumps(data),
+        None,
+        "t1",
+        valid_models={"judge_a", "target_b"},
+    )
+    assert result is not None
+
+
 # ---------------------------------------------------------------------------
 # Repair uses latest raw text, not first empty response (Bug 2)
 # ---------------------------------------------------------------------------

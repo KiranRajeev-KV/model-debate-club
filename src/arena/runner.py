@@ -95,6 +95,9 @@ def _parse_judgment_response(
         return None
     if topic is not None and batch.topic != topic:
         return None
+    required_targets: set[str] | None = None
+    if valid_models is not None:
+        required_targets = set(valid_models) - {batch.judge_model}
     seen: set[str] = set()
     for ji in batch.judgments:
         if ji.target_model in seen:
@@ -104,6 +107,8 @@ def _parse_judgment_response(
             return None
         if valid_models is not None and ji.target_model not in valid_models:
             return None
+    if required_targets is not None and seen != required_targets:
+        return None
     return batch
 
 

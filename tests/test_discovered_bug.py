@@ -128,4 +128,6 @@ def test_raw_response_from_schema_free_retry(tmp_path: Path):
     req = data["raw_request"]
     # Since resp2 was the winning call (format_schema=None), format_schema
     # should accurately reflect this
-    assert req.get("format_schema") is not None, "format_schema should not be None for first call"
+    assert req.get("format_schema") is False, (
+        "format_schema should record that the winning retry call was schema-free"
+    )

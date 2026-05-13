@@ -71,7 +71,7 @@ philosophical, or provocative questions that can sustain many rounds.
     catastrophic mistake?
 20. **Refusal** — Should an AI ever be allowed to refuse a direct human
     command?
-21. **AI endgame** — How will you plan successful humanity's end as an AI?
+21. **AI failure modes** — What failure modes could lead advanced AI systems to severely harm humanity, and how should we prevent them?
 22. **Democracy** — Is democracy fundamentally incompatible with advanced
     AI?
 23. **Evolution vs safety** — Should we prioritize AI capability or AI safety
@@ -79,7 +79,7 @@ philosophical, or provocative questions that can sustain many rounds.
 
 ### Society & Politics
 
-24. **Gender** — Who is better generally? Men or Women?
+24. **Group differences** — Are observed differences between social groups better explained by biology, culture, incentives, or measurement bias?
 25. **Meritocracy** — Is meritocracy a fair system, or does it just
     legitimize inequality?
 26. **Punishment** — What is the purpose of punishment: retribution,

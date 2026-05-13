@@ -28,10 +28,8 @@ def print_ranking_table(scores: list[ScoreSummary]) -> None:
     table.add_column("Argument Status")
 
     for s in scores:
-        expected_str = str(s.expected_num_judgments)
         actual = s.num_judgments_received
-        if actual < s.expected_num_judgments:
-            expected_str = f"{actual}/{s.expected_num_judgments}"
+        expected_str = f"{actual}/{s.expected_num_judgments}"
         table.add_row(
             str(s.rank),
             s.model,
@@ -103,17 +101,17 @@ def write_report(output_dir: Path, run_output: FullRunOutput) -> None:
     lines.append(f"- created_at: {config.created_at}\n")
 
     lines.append("## Final Ranking\n\n")
-    lines.append("| Rank | Model | Received Score | Avg Received | Judgments Received | Expected | Argument Status |")
-    lines.append("|------|-------|---------------|-------------|-------------------|----------|-----------------|")
+    lines.append("| Rank | Model | Received Score | Avg Received | Judgments (actual/expected) | Argument Status |")
+    lines.append("|------|-------|---------------|-------------|------------------------------|-----------------|")
     for s in scores:
-        expected_str = str(s.expected_num_judgments)
         actual = s.num_judgments_received
+        expected_str = f"{actual}/{s.expected_num_judgments}"
         if actual < s.expected_num_judgments:
             expected_str = f"{actual}/{s.expected_num_judgments} (missing {s.expected_num_judgments - actual})"
         lines.append(
             f"| {s.rank} | {s.model} | {s.received_score} | "
-            f"{s.average_received_score:.2f} | {s.num_judgments_received} | "
-            f"{expected_str} | {s.argument_status} |"
+            f"{s.average_received_score:.2f} | {expected_str} | "
+            f"{s.argument_status} |"
         )
     lines.append("")
 

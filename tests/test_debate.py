@@ -20,6 +20,7 @@ from arena.debate_schemas import (
     DebateTurn,
 )
 from arena.ollama_client import GenerateResponse
+from arena.prompts import DEBATE_SUMMARY_SYSTEM_PROMPT, DEBATE_SYSTEM_PROMPT
 from arena.schemas import CallMetadata, make_ollama_schema
 
 cli_runner = CliRunner()
@@ -374,6 +375,118 @@ class TestDebateRunner:
         data = json.loads(transcript_path.read_text(encoding="utf-8"))
         assert len(data["turns"]) == 2
 
+    def test_summary_empty_structured_response_retries_without_schema(
+        self, tmp_path: Path
+    ):
+        config = _make_debate_config(
+            models=["A", "B"],
+            out_dir=tmp_path,
+            rounds=1,
+            summary_model="A",
+        )
+        calls: list[dict[str, object]] = []
+
+        def mock_gen(self, model, system, prompt, format_schema=None, **kwargs):
+            calls.append(
+                {
+                    "model": model,
+                    "system": system,
+                    "format_schema": format_schema,
+                }
+            )
+            if system == DEBATE_SUMMARY_SYSTEM_PROMPT and len(calls) == 3:
+                return GenerateResponse(
+                    model=model,
+                    response="",
+                    done=True,
+                )
+            if system == DEBATE_SUMMARY_SYSTEM_PROMPT and len(calls) == 4:
+                return GenerateResponse(
+                    model=model,
+                    response=_MOCK_SUMMARY.model_dump_json(),
+                    done=True,
+                )
+            return GenerateResponse(
+                model=model,
+                response=f"{_DUMMY_TURN} [says {model}]",
+                done=True,
+            )
+
+        with patch(
+            "arena.ollama_client.OllamaClient.generate",
+            mock_gen,
+        ):
+            result = run_debate(config, tmp_path)
+
+        assert result.transcript.summary is not None
+        assert result.transcript.summary.overview == _MOCK_SUMMARY.overview
+        assert len(calls) == 4
+        assert calls[0]["system"] == DEBATE_SYSTEM_PROMPT
+        assert calls[1]["system"] == DEBATE_SYSTEM_PROMPT
+        assert calls[2]["system"] == DEBATE_SUMMARY_SYSTEM_PROMPT
+        assert calls[2]["format_schema"] == make_ollama_schema(DebateSummary)
+        assert calls[3]["system"] == DEBATE_SUMMARY_SYSTEM_PROMPT
+        assert calls[3]["format_schema"] is None
+
+    def test_summary_raw_metadata_saved_on_success(self, tmp_path: Path):
+        config = _make_debate_config(
+            models=["A", "B"],
+            out_dir=tmp_path,
+            rounds=1,
+            summary_model="A",
+        )
+        with patch(
+            "arena.ollama_client.OllamaClient.generate",
+            _mock_summary_generate,
+        ):
+            run_debate(config, tmp_path)
+
+        raw_path = tmp_path / "raw" / "debate_summary_A.json"
+        assert raw_path.exists()
+        data = json.loads(raw_path.read_text(encoding="utf-8"))
+        assert data["model"] == "A"
+        assert data["phase"] == "debate_summary"
+        assert data["success"] is True
+        assert data["raw_request"]["format_schema"] is True
+        assert data["raw_response"]["model"] == "A"
+
+    def test_summary_raw_metadata_saved_on_response_error(self, tmp_path: Path):
+        config = _make_debate_config(
+            models=["A", "B"],
+            out_dir=tmp_path,
+            rounds=1,
+            summary_model="A",
+        )
+
+        def mock_gen(self, model, system, prompt, format_schema=None, **kwargs):
+            if system == DEBATE_SUMMARY_SYSTEM_PROMPT:
+                return GenerateResponse(
+                    model=model,
+                    response="",
+                    done=True,
+                    error="summary boom",
+                )
+            return GenerateResponse(
+                model=model,
+                response=f"{_DUMMY_TURN} [says {model}]",
+                done=True,
+            )
+
+        with patch(
+            "arena.ollama_client.OllamaClient.generate",
+            mock_gen,
+        ):
+            result = run_debate(config, tmp_path)
+
+        assert result.transcript.summary is None
+        raw_path = tmp_path / "raw" / "debate_summary_A.json"
+        assert raw_path.exists()
+        data = json.loads(raw_path.read_text(encoding="utf-8"))
+        assert data["success"] is False
+        assert data["error"] == "summary boom"
+        assert data["raw_request"]["format_schema"] is True
+        assert data["raw_response"]["error"] == "summary boom"
+
     def test_report_contains_transcript(self, tmp_path: Path):
         from arena.reporting import write_debate_report
 
@@ -540,6 +653,56 @@ class TestDebateTranscriptValidation:
         )
         assert t.rounds == 2
         assert t.starter_model == "m2"
+
+    def test_valid_rotation_three_models(self):
+        t = DebateTranscript(
+            topic="test",
+            models=["m1", "m2", "m3"],
+            rounds=1,
+            starter_model="m2",
+            speaker_order=["m2", "m3", "m1"],
+        )
+        assert t.speaker_order == ["m2", "m3", "m1"]
+
+    def test_invalid_speaker_order_permutation_rejected(self):
+        with pytest.raises(Exception):
+            DebateTranscript(
+                topic="test",
+                models=["m1", "m2", "m3"],
+                rounds=1,
+                starter_model="m2",
+                speaker_order=["m2", "m1", "m3"],
+            )
+
+    def test_wrong_starter_rejected(self):
+        with pytest.raises(Exception):
+            DebateTranscript(
+                topic="test",
+                models=["m1", "m2", "m3"],
+                rounds=1,
+                starter_model="m1",
+                speaker_order=["m2", "m3", "m1"],
+            )
+
+    def test_duplicate_model_in_speaker_order_rejected(self):
+        with pytest.raises(Exception):
+            DebateTranscript(
+                topic="test",
+                models=["m1", "m2", "m3"],
+                rounds=1,
+                starter_model="m1",
+                speaker_order=["m1", "m2", "m2"],
+            )
+
+    def test_missing_model_in_speaker_order_rejected(self):
+        with pytest.raises(Exception):
+            DebateTranscript(
+                topic="test",
+                models=["m1", "m2", "m3"],
+                rounds=1,
+                starter_model="m1",
+                speaker_order=["m1", "m2", "m4"],
+            )
 
 
 # ---------------------------------------------------------------------------

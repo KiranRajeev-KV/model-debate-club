@@ -43,9 +43,25 @@ class DebateTranscript(BaseModel):
                 f"does not match models length {len(expected)}"
             )
         rotated = self.speaker_order[:len(expected)]
+        if len(set(rotated)) != len(rotated):
+            raise ValueError(
+                f"speaker_order {rotated} contains duplicate models"
+            )
         if set(rotated) != set(expected):
             raise ValueError(
                 f"speaker_order {rotated} does not contain the same models as {expected}"
+            )
+        valid_rotations = [
+            expected[i:] + expected[:i] for i in range(len(expected))
+        ]
+        if rotated not in valid_rotations:
+            raise ValueError(
+                f"speaker_order {rotated} is not a cyclic rotation of {expected}"
+            )
+        if self.starter_model != rotated[0]:
+            raise ValueError(
+                f"starter_model {self.starter_model} does not match "
+                f"speaker_order[0] {rotated[0]}"
             )
         return self
 

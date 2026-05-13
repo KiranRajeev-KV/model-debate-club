@@ -26,6 +26,7 @@ from arena.schemas import (
 )
 from arena.scoring import compute_scores
 from arena.reporting import write_report
+import arena.reporting as reporting
 from typer.testing import CliRunner
 
 cli_runner = CliRunner()
@@ -422,7 +423,8 @@ class TestMissingJudgments:
         write_report(tmp_path, output)
         report = (tmp_path / "report.md").read_text(encoding="utf-8")
 
-        assert "Expected" in report, "Report should have expected column"
+        assert "Judgments (actual/expected)" in report
+        assert "1/1" in report
         assert "missing" not in report, (
             "No judgments should be missing when all models judged each other"
         )
@@ -456,7 +458,39 @@ class TestMissingJudgments:
         write_report(tmp_path, output)
         report = (tmp_path / "report.md").read_text(encoding="utf-8")
 
+        assert "0/1 (missing 1)" in report
         assert "missing" in report, "Report should flag missing judgments when models are skipped"
+
+    def test_console_ranking_shows_actual_expected_even_when_complete(self):
+        scores = [
+            ScoreSummary(
+                model="m1",
+                received_score=1,
+                given_score_sum=0,
+                average_received_score=1.0,
+                rank=1,
+                num_judgments_received=2,
+                expected_num_judgments=2,
+                argument_status="success",
+            ),
+            ScoreSummary(
+                model="m2",
+                received_score=0,
+                given_score_sum=1,
+                average_received_score=0.0,
+                rank=2,
+                num_judgments_received=0,
+                expected_num_judgments=0,
+                argument_status="success",
+            ),
+        ]
+
+        with reporting.console.capture() as capture:
+            reporting.print_ranking_table(scores)
+        output = capture.get()
+
+        assert "2/2" in output
+        assert "0/0" in output
 
 
 # ---------------------------------------------------------------------------
