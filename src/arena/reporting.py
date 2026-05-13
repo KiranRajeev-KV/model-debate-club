@@ -5,6 +5,7 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
+from arena.debate_schemas import DebateResult
 from arena.schemas import (
     ArgumentPhaseResult,
     FullRunOutput,
@@ -188,6 +189,112 @@ def write_report(output_dir: Path, run_output: FullRunOutput) -> None:
         f'uv run arena run "{config.topic}" --models {models_str} --base-url {config.base_url}'
     )
     lines.append("```\n")
+
+    report_path = output_dir / "report.md"
+    report_path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def write_debate_report(output_dir: Path, result: DebateResult) -> None:
+    transcript = result.transcript
+    config = result.config
+    models = config.models
+
+    lines: list[str] = []
+    lines.append("# Debate Arena Report\n")
+    lines.append(
+        f"**Topic:** {config.topic}  |  **Mode:** debate  |  "
+        f"**Rounds:** {config.rounds} ({config.rounds * len(models)} turns)\n"
+    )
+    lines.append(f"**Models:** {', '.join(models)}\n")
+    lines.append(
+        f"**Speaker order:** {' → '.join(transcript.speaker_order)}  |  "
+        f"**Starter:** {transcript.starter_model}"
+    )
+    if config.seed is not None:
+        lines.append(f"  |  **Seed:** {config.seed}")
+    lines.append("\n")
+    lines.append("---\n")
+
+    lines.append("## Summary\n")
+    if transcript.summary:
+        s = transcript.summary
+        lines.append(f"\n*Summarized by {s.summary_model}*\n")
+        lines.append(f"{s.overview}\n")
+        lines.append("**Main Points**\n")
+        for p in s.main_points:
+            lines.append(f"- {p}")
+        lines.append("")
+        lines.append("**Agreements**\n")
+        for a in s.agreements:
+            lines.append(f"- {a}")
+        lines.append("")
+        lines.append("**Disagreements**\n")
+        for d in s.disagreements:
+            lines.append(f"- {d}")
+        lines.append("")
+        if s.funniest_or_most_interesting_moment:
+            lines.append("**Best Moment**\n")
+            lines.append(f"> {s.funniest_or_most_interesting_moment}\n")
+        lines.append("**Open Questions**\n")
+        for q in s.open_questions:
+            lines.append(f"- {q}")
+        lines.append("")
+    else:
+        lines.append("\n*No summary generated.*\n")
+
+    lines.append("---\n")
+    lines.append("## Transcript\n")
+    current_round = 0
+    for t in transcript.turns:
+        if t.round_index != current_round:
+            current_round = t.round_index
+            lines.append(f"\n### Round {current_round}\n")
+
+        wc = len(t.content.split())
+        dur = (
+            f" ({wc} words, {t.metadata.duration_s:.1f}s)"
+            if t.metadata
+            else f" ({wc} words)"
+        )
+        if t.metadata and not t.metadata.success:
+            lines.append(
+                f"\n**{t.speaker_model}** — *failed*{dur}\n"
+            )
+            lines.append(f"> {t.content}\n")
+        else:
+            lines.append(f"\n**{t.speaker_model}**{dur}\n")
+            lines.append(f"{t.content}\n")
+        lines.append("---")
+
+    lines.append("\n## Stats\n")
+    total_words = sum(len(t.content.split()) for t in transcript.turns)
+    failed_turns = [
+        t for t in transcript.turns
+        if t.metadata and not t.metadata.success
+    ]
+    total_duration = sum(
+        (t.metadata.duration_s if t.metadata else 0)
+        for t in transcript.turns
+    )
+    lines.append(f"\n| **Metric** | **Value** |")
+    lines.append(f"|-----------|----------|")
+    lines.append(f"| Total turns | {len(transcript.turns)} |")
+    lines.append(f"| Total words | {total_words} |")
+    lines.append(f"| Total duration | {total_duration:.1f}s |")
+    lines.append(f"| Failed turns | {len(failed_turns)} |")
+
+    lines.append("\n**Per model:**\n")
+    lines.append("| Model | Turns | Words | Duration |")
+    lines.append("|-------|-------|-------|----------|")
+    for model in models:
+        model_turns = [t for t in transcript.turns if t.speaker_model == model]
+        m_words = sum(len(t.content.split()) for t in model_turns)
+        m_dur = sum(
+            (t.metadata.duration_s if t.metadata else 0) for t in model_turns
+        )
+        lines.append(
+            f"| {model} | {len(model_turns)} | {m_words} | {m_dur:.1f}s |"
+        )
 
     report_path = output_dir / "report.md"
     report_path.write_text("\n".join(lines), encoding="utf-8")

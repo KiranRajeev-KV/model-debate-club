@@ -8,7 +8,13 @@ import typer
 from rich.console import Console
 
 from arena.config import build_run_config, make_output_dir
-from arena.reporting import print_pairwise_matrix, print_ranking_table
+from arena.debate_runner import run_debate
+from arena.debate_schemas import DebateConfig
+from arena.reporting import (
+    print_pairwise_matrix,
+    print_ranking_table,
+    write_debate_report,
+)
 from arena.runner import run_experiment
 from arena.scoring import build_pairwise_matrix, compute_scores
 
@@ -157,3 +163,103 @@ def run(
             "[red]Run failed:[/red] No arguments or judgments could be produced."
         )
         sys.exit(1)
+
+
+@app.command()
+def debate(
+    topic: str = typer.Argument(
+        ..., help="Topic for debate."
+    ),
+    models: str = typer.Option(
+        DEFAULT_MODELS,
+        "--models",
+        help="Comma-separated list of Ollama model names.",
+    ),
+    base_url: str = typer.Option(
+        "http://localhost:11434",
+        "--base-url",
+        help="Ollama API base URL.",
+    ),
+    out: str = typer.Option(
+        "runs",
+        "--out",
+        help="Base output directory for debate results.",
+    ),
+    num_ctx: int = typer.Option(
+        4096,
+        "--num-ctx",
+        help="Context window size for each model.",
+    ),
+    temperature: float = typer.Option(
+        0.7,
+        "--temperature",
+        help="Temperature for debate turn generation.",
+    ),
+    rounds: int = typer.Option(
+        10,
+        "--rounds",
+        help="Number of complete debate cycles (each model speaks once per cycle).",
+    ),
+    seed: Optional[int] = typer.Option(
+        None,
+        "--seed",
+        help="Random seed for reproducible speaker order.",
+    ),
+    summary_model: Optional[str] = typer.Option(
+        None,
+        "--summary-model",
+        help="Model to use for summary generation (default: first speaker).",
+    ),
+    timeout: int = typer.Option(
+        600,
+        "--timeout",
+        help="HTTP timeout in seconds per request.",
+    ),
+) -> None:
+    model_list = [m.strip() for m in models.split(",") if m.strip()]
+    if len(model_list) < 2:
+        console.print("[red]Error:[/red] At least two models are required for debate.")
+        raise typer.Exit(code=1)
+
+    debate_config = DebateConfig(
+        topic=topic,
+        models=model_list,
+        base_url=base_url,
+        output_dir=out,
+        num_ctx=num_ctx,
+        temperature=temperature,
+        rounds=rounds,
+        seed=seed,
+        summary_model=summary_model,
+        timeout=timeout,
+    )
+
+    out_dir = make_output_dir(base_dir=out)
+    debate_config.output_dir = str(out_dir)
+    console.print(
+        f"[bold green]Starting debate...[/bold green] "
+        f"Output: [bold]{out_dir}[/bold]"
+    )
+    console.print(
+        f"  Models: {', '.join(model_list)}"
+    )
+    console.print(f"  Rounds: {rounds} ({rounds * len(model_list)} total turns)")
+    if seed is not None:
+        console.print(f"  Seed: {seed}")
+
+    try:
+        result = run_debate(debate_config, out_dir)
+    except ConnectionError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(code=1)
+
+    write_debate_report(out_dir, result)
+
+    turn_count = len(result.transcript.turns)
+    console.print()
+    console.print(
+        f"[bold green]Debate complete![/bold green] "
+        f"{turn_count} turns in {out_dir}"
+    )
+    console.print(f"  Report: [bold]{out_dir / 'report.md'}[/bold]")
+    sys.exit(0)

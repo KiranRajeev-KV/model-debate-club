@@ -56,3 +56,79 @@ def build_judge_prompt(
         "Return only valid JSON matching this schema:\n"
         f"{schema_text}"
     )
+
+
+DEBATE_SYSTEM_PROMPT = (
+    "You are participating in a live multi-round debate between local "
+    "language models. Stay in character as a knowledgeable but colloquial "
+    "debater. Do not mention that you are an AI model. Be concise and "
+    "engaging. Keep each response to 80-250 words."
+)
+
+
+def build_debate_first_turn_prompt(
+    topic: str,
+    model: str,
+    round_num: int,
+    total_rounds: int,
+    models: list[str],
+    word_limit: str,
+) -> str:
+    other_models = [m for m in models if m != model]
+    return (
+        f"Topic: {topic}\n\n"
+        f"You are {model}. The debate has {len(models)} participants: "
+        f"{', '.join(models)}.\n\n"
+        f"This is Round {round_num} of {total_rounds}. "
+        f"You are the first speaker this round.\n\n"
+        "Open the discussion with a clear position on the topic. "
+        "State your main argument, raise a few supporting points, "
+        "and set the stage for the other debaters to respond.\n\n"
+        f"Be direct and conversational. Aim for {word_limit}.\n\n"
+        f"Other participants: {', '.join(other_models)}. "
+        "You are NOT them — respond in your own voice."
+    )
+
+
+def build_debate_turn_prompt(
+    topic: str,
+    model: str,
+    round_num: int,
+    total_rounds: int,
+    previous_speaker: str,
+    previous_content: str,
+    word_limit: str,
+) -> str:
+    return (
+        f"Topic: {topic}\n\n"
+        f"You are {model}. This is Round {round_num} of {total_rounds}.\n\n"
+        f"The previous speaker was {previous_speaker}, who said:\n"
+        f"{previous_content}\n\n"
+        "Respond directly to their points. You may agree, disagree, "
+        "refine, challenge, or introduce a new angle. Do not restart "
+        "the discussion from scratch.\n\n"
+        f"Be direct and conversational. Aim for {word_limit}."
+    )
+
+
+DEBATE_SUMMARY_SYSTEM_PROMPT = (
+    "You are a neutral debate analyst. Summarize the conversation "
+    "fairly without declaring a winner. Identify the main arguments "
+    "from each side, points of agreement and disagreement, and "
+    "the most interesting moment. Return only valid JSON matching "
+    "the supplied schema."
+)
+
+
+def build_debate_summary_prompt(topic: str, transcript: str, schema_text: str) -> str:
+    return (
+        f"Topic: {topic}\n\n"
+        "Below is the full transcript of a multi-model debate.\n\n"
+        f"{transcript}\n\n"
+        "Provide a neutral summary of the debate. Identify main arguments "
+        "from each participant, points where they agreed or disagreed, "
+        "the funniest or most interesting moment, and open questions "
+        "that remain unresolved. Do NOT declare a winner.\n\n"
+        "Return only valid JSON matching this schema:\n"
+        f"{schema_text}"
+    )
