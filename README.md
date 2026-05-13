@@ -116,7 +116,7 @@ Round 10/10 complete. 30 turns, 5994 words, 363s.
 ## Installation
 
 ```bash
-git clone <repo>
+git clone https://github.com/KiranRajeev-KV/model-debate-club.git
 cd model-debate-club
 uv sync
 ```
@@ -251,14 +251,107 @@ generation.
 
 ---
 
-## Tests
+## Developer Docs
+
+### Setup
 
 ```bash
-uv run pytest
+uv sync
+uv run pre-commit install   # if using pre-commit
 ```
 
-110 tests, zero Ollama dependencies. Uses mocked HTTP and `tmp_path` for
-filesystem isolation.
+### Project Map
+
+```
+src/arena/
+  cli.py              — Typer CLI (run, debate commands)
+  config.py           — Output directory creation, RunConfig builder
+  debate_runner.py    — Debate mode: speaker ordering, turn loop, summary
+  debate_schemas.py   — DebateTurn, DebateTranscript, DebateSummary, DebateConfig
+  json_utils.py       — JSON extraction, repair prompt builder, think tag stripper
+  ollama_client.py    — Ollama /api/generate wrapper, GenerateResponse
+  prompts.py          — System prompts and prompt builders for all modes
+  reporting.py        — Markdown report and console table printers
+  runner.py           — Arena mode: argument generation, judging, repair loops
+  schemas.py          — Pydantic models, CallMetadata, make_ollama_schema()
+  scoring.py          — Score computation, pairwise matrix builder
+
+tests/
+  test_cli.py                   — CLI wiring, help text, resume path
+  test_debate.py                — 33 tests: CLI, speaker order, context,
+                                  mocked runner, schema validation
+  test_discovered_bug.py        — Schema-free retry metadata regression
+  test_json_utils.py            — JSON extraction, think tag parsing
+  test_runner_validation.py     — Semantic validation, word count, raw files
+  test_runner_with_mock_ollama.py — Full pipeline with mocked Ollama responses
+  test_schemas.py               — make_ollama_schema output shape, runner match
+  test_scoring.py               — Score calculation, matrix, expected judgments
+  test_verification.py          — Resume, retry budget, backward compat, errors
+```
+
+### Tests
+
+```bash
+# Run all 110 tests
+uv run pytest
+
+# Run specific file
+uv run pytest tests/test_debate.py -v
+
+# Run a single test
+uv run pytest tests/test_debate.py::TestDebateRunner::test_produces_correct_turn_count -v
+```
+
+All tests are offline — no Ollama required. HTTP calls are mocked via
+`unittest.mock.patch`. Filesystem operations use `tmp_path`.
+
+### Mocking Ollama
+
+Tests replace `OllamaClient.generate` with a mock that returns
+`GenerateResponse` objects. The mock decides what to return based on
+the model name or prompt content:
+
+```python
+def mock_generate(self, model, system, prompt, **kwargs):
+    return GenerateResponse(
+        model=model,
+        response='{"model": "m1", ...}',
+        done=True,
+    )
+
+with patch("arena.ollama_client.OllamaClient.generate", mock_generate):
+    run_experiment(config, out_dir)
+```
+
+For debate tests, the mock can return different responses for different
+models to verify speaker order. Summary responses use the
+`DEBATE_SUMMARY_SYSTEM_PROMPT` identifier:
+
+```python
+def mock_generate(self, model, system, prompt, **kwargs):
+    if system == DEBATE_SUMMARY_SYSTEM_PROMPT:
+        return GenerateResponse(model=model, response=summary_json, done=True)
+    return GenerateResponse(model=model, response=f"Turn content [{model}]", done=True)
+```
+
+### Conventions
+
+- **No live Ollama in tests** — mock all API calls
+- **`tmp_path` for filesystem** — never hardcode `/tmp/` in tests
+- **Type hints everywhere** — `from __future__ import annotations` at module top
+- **No JSON schema in tests** — use Python objects, serialize via `.model_dump_json()`
+- **Error messages must be actionable** — tell the user what to do
+- **New features need tests first** where practical
+
+### Adding a New Mode
+
+1. Define Pydantic models in a new `src/arena/<mode>_schemas.py`
+2. Implement the runner logic in `src/arena/<mode>_runner.py`
+3. Add prompts to `src/arena/prompts.py`
+4. Add a CLI command in `src/arena/cli.py` via `@app.command()`
+5. Add report formatting to `src/arena/reporting.py`
+6. Write tests in `tests/test_<mode>.py`
+7. Add questions to `Questions.md`
 
 ---
 
