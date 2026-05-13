@@ -1,10 +1,9 @@
-# LLM Argument Arena
+# model-debate-club
 
-<!-- No emojis -->
-
-A local CLI that pits Ollama models against each other in structured argument
-generation, judging, and multi-round debate. Serial, lazy-loaded — runs on
-a single GPU with no cloud dependency.
+A fun local CLI that pits Ollama models against each other in structured
+argument generation, judging, and multi-round debate. Serial, lazy-loaded —
+runs on a single GPU with no cloud dependency. Not a serious eval framework,
+just entertaining.
 
 ---
 
@@ -118,7 +117,7 @@ Round 10/10 complete. 30 turns, 5994 words, 363s.
 
 ```bash
 git clone <repo>
-cd llm-argument-arena
+cd model-debate-club
 uv sync
 ```
 

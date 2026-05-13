@@ -1,5 +1,5 @@
 [project]
-name = "llm-argument-arena"
+name = "model-debate-club"
 version = "0.1.0"
 description = "Local CLI experiment runner that pits Ollama models against each other in argument generation and judging."
 requires-python = ">=3.12"
